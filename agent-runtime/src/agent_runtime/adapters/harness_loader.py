@@ -75,10 +75,10 @@ class HarnessLoader:
             strategy_text=self._strategy_text(),
         )
 
-    def _tool_caps(self) -> dict[str, int] | None:
+    def _tool_caps(self) -> dict[str, int]:
         path = self._harness_dir / "tool_policy.yaml"
         if not path.is_file():
-            return None
+            raise FileNotFoundError(f"缺少必需的策略文件: {path}")
         data = _load_mapping(path)
         tools = data.get("tools", [])
         if not isinstance(tools, list):
