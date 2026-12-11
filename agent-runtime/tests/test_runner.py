@@ -1444,7 +1444,7 @@ def test_context_policy_truncation_reported_in_unknowns_and_payload(
             for message in messages:
                 content = message.get("content", "")
                 if isinstance(content, str) and content.startswith(FACTS_MESSAGE_PREFIX):
-                    captured.append(json.loads(content[len(FACTS_MESSAGE_PREFIX):]))
+                    captured.append(json.loads(content[len(FACTS_MESSAGE_PREFIX) :]))
             return super().generate(context=context, messages=messages)
 
     harness = HarnessSnapshot(
@@ -1462,6 +1462,8 @@ def test_context_policy_truncation_reported_in_unknowns_and_payload(
     answer = runner.run(planning_request, _context(planning_request))
 
     trunc_issues = [issue for issue in answer.unknowns if issue.code == "FACTS_TRUNCATED"]
-    assert trunc_issues, "Expected FACTS_TRUNCATED in answer.unknowns when context_policy slices facts"
+    assert trunc_issues, (
+        "Expected FACTS_TRUNCATED in answer.unknowns when context_policy slices facts"
+    )
     assert any(issue.field == "courseCodes" for issue in trunc_issues)
     assert captured and "truncatedFacts" in captured[0]

@@ -1344,7 +1344,12 @@ class PlanningRunner:
         """Detect context_policy slicing so truncation is never silent."""
         limits = self._harness.context
         checks = (
-            ("courseCodes", "候选课程事实", len(facts.visible_course_facts), limits.max_course_facts),
+            (
+                "courseCodes",
+                "候选课程事实",
+                len(facts.visible_course_facts),
+                limits.max_course_facts,
+            ),
             ("teacherKeys", "教师事实", len(facts.teacher_keys), limits.max_course_facts),
             ("classIds", "班次事实", len(facts.class_ids), limits.max_offerings),
             ("reviewNotes", "课程评价摘录", len(facts.review_facts), limits.max_review_notes),
@@ -1487,7 +1492,8 @@ class PlanningRunner:
             ]
         instructions = (
             "只从 AVAILABLE_FACTS 里的 id 和课程-教师-班次绑定提候选，禁止编造。"
-            "若 truncatedFacts 非空，表示部分事实受上下文上限被裁剪，须在理由中体现这是基于部分事实的建议，不得声称已审阅全部候选。"
+            "若 truncatedFacts 非空，表示部分事实受上下文上限被裁剪，"
+            "须在理由中体现这是基于部分事实的建议，不得声称已审阅全部候选。"
             "items 每项只写 courseCode，teacherKey 和 classId 由系统按开课快照与教师锁定填写，"
             "不要自行编写。"
             "只推荐 offeredThisTerm 为 true 的课程；offeredThisTerm 为 null 时（未核对开课）"
