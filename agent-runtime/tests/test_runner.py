@@ -1430,3 +1430,40 @@ def test_recommendation_cites_the_review_notes_it_used(
             assert "参考了" in rec.explanation
         else:
             assert "参考了" not in rec.explanation
+
+
+def test_context_policy_truncation_reported_in_unknowns_and_payload(
+    planning_request: PlanningRequest,
+) -> None:
+    from agent_runtime.adapters.model_client import FACTS_MESSAGE_PREFIX
+
+    captured: list[dict[str, object]] = []
+
+    class CapturingModel(FakeModelAdapter):
+        def generate(self, *, context, messages):
+            for message in messages:
+                content = message.get("content", "")
+                if isinstance(content, str) and content.startswith(FACTS_MESSAGE_PREFIX):
+                    captured.append(json.loads(content[len(FACTS_MESSAGE_PREFIX) :]))
+            return super().generate(context=context, messages=messages)
+
+    harness = HarnessSnapshot(
+        version="harness:v0",
+        root=Path("."),
+        context=ContextLimits(max_course_facts=1, max_offerings=1, max_review_notes=1),
+    )
+    runner = PlanningRunner(
+        tool_client=TypedFakeToolClient(),
+        harness=harness,
+        model_adapter=CapturingModel(),
+    )
+    planning_request.intent.motives = ["GPA"]
+    planning_request.intent.priorityOrder = ["GPA"]
+    answer = runner.run(planning_request, _context(planning_request))
+
+    trunc_issues = [issue for issue in answer.unknowns if issue.code == "FACTS_TRUNCATED"]
+    assert trunc_issues, (
+        "Expected FACTS_TRUNCATED in answer.unknowns when context_policy slices facts"
+    )
+    assert any(issue.field == "courseCodes" for issue in trunc_issues)
+    assert captured and "truncatedFacts" in captured[0]

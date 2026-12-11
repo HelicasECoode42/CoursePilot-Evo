@@ -221,8 +221,16 @@ class PlanningRunner:
         facts, school_progress, offering = self._collect_facts(
             request, audit, context, budget, trace
         )
+        truncation_issues, truncated_summary = self._truncation_report(facts)
         reply = self._propose(
-            request, context, facts, audit, budget, trace, school_progress=school_progress
+            request,
+            context,
+            facts,
+            audit,
+            budget,
+            trace,
+            school_progress=school_progress,
+            truncated_summary=truncated_summary,
         )
         usage = self._usage(budget, started)
 
@@ -538,6 +546,7 @@ class PlanningRunner:
                     *verdict.unknownChecks,
                     *offering_issues,
                     *section_issues,
+                    *truncation_issues,
                     *audit.unknowns,
                 ]
             )
@@ -1328,6 +1337,50 @@ class PlanningRunner:
             parts.append(f"学校报告中「{fact.category}」仍差 {fact.school_gap_credits} 学分。")
         return "".join(parts)
 
+    def _truncation_report(
+        self,
+        facts: KnownFacts,
+    ) -> tuple[list[Issue], list[dict[str, object]]]:
+        """Detect context_policy slicing so truncation is never silent."""
+        limits = self._harness.context
+        checks = (
+            (
+                "courseCodes",
+                "候选课程事实",
+                len(facts.visible_course_facts),
+                limits.max_course_facts,
+            ),
+            ("teacherKeys", "教师事实", len(facts.teacher_keys), limits.max_course_facts),
+            ("classIds", "班次事实", len(facts.class_ids), limits.max_offerings),
+            ("reviewNotes", "课程评价摘录", len(facts.review_facts), limits.max_review_notes),
+        )
+        issues: list[Issue] = []
+        summary: list[dict[str, object]] = []
+        for field_name, label, total, kept in checks:
+            if total <= kept:
+                continue
+            dropped = total - kept
+            issues.append(
+                Issue(
+                    code="FACTS_TRUNCATED",
+                    message=(
+                        f"{label}共 {total} 条，受上下文策略限制仅向模型提供前 {kept} 条"
+                        f"（裁剪 {dropped} 条）"
+                    ),
+                    field=field_name,
+                    retryable=False,
+                )
+            )
+            summary.append(
+                {
+                    "field": field_name,
+                    "total": total,
+                    "kept": kept,
+                    "dropped": dropped,
+                }
+            )
+        return issues, summary
+
     def _propose(
         self,
         request: PlanningRequest,
@@ -1338,6 +1391,7 @@ class PlanningRunner:
         trace: TracePort,
         *,
         school_progress: dict[str, object] | None = None,
+        truncated_summary: list[dict[str, object]] | None = None,
     ) -> ModelReply | None:
         limits = self._harness.context
         queried = sorted(facts.reviews_queried_for)
@@ -1430,12 +1484,16 @@ class PlanningRunner:
                     for fact in facts.review_facts[: limits.max_review_notes]
                 ],
             }
+        if truncated_summary:
+            payload["truncatedFacts"] = truncated_summary
         if limits.include_unknowns:
             payload["unknowns"] = [
                 issue.code for issue in audit.unknowns[: limits.max_review_notes]
             ]
         instructions = (
             "只从 AVAILABLE_FACTS 里的 id 和课程-教师-班次绑定提候选，禁止编造。"
+            "若 truncatedFacts 非空，表示部分事实受上下文上限被裁剪，"
+            "须在理由中体现这是基于部分事实的建议，不得声称已审阅全部候选。"
             "items 每项只写 courseCode，teacherKey 和 classId 由系统按开课快照与教师锁定填写，"
             "不要自行编写。"
             "只推荐 offeredThisTerm 为 true 的课程；offeredThisTerm 为 null 时（未核对开课）"

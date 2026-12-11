@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from agent_runtime.adapters.harness_loader import HarnessLoader
 
 
@@ -46,8 +48,15 @@ def test_shipped_harness_policy_is_applied() -> None:
 
 def test_harness_loader_ignores_non_whitelisted_files(tmp_path: Path) -> None:
     (tmp_path / "AGENTS.md").write_text("v1", encoding="utf-8")
+    (tmp_path / "tool_policy.yaml").write_text("tools: []", encoding="utf-8")
     (tmp_path / "secret.txt").write_text("not part of the harness", encoding="utf-8")
     loader = HarnessLoader(tmp_path)
     version = loader.load().version
     (tmp_path / "secret.txt").write_text("changed outside the whitelist", encoding="utf-8")
     assert loader.load().version == version
+
+
+def test_missing_tool_policy_fails_closed(tmp_path: Path) -> None:
+    (tmp_path / "AGENTS.md").write_text("v1", encoding="utf-8")
+    with pytest.raises(FileNotFoundError, match="tool_policy.yaml"):
+        HarnessLoader(tmp_path).load()
